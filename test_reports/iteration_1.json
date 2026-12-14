@@ -1,0 +1,50 @@
+{
+  "summary": "Tested the backend (pytest, 20 tests, run one at a time against the public URL) and the Expo web preview at 375x667 with Playwright. 19/20 backend tests passed. Real Claude vision returned Spanish tags in under 10s. Outfit generation used only the device's own items. Fresh web searches for missing pieces took about 12s and returned only results from the 5 store domains. The second request for the same outfit came back cached:true. Checked and passing: device isolation, 400 on a bad X-Device-Id, 413 on a 16MB file, and the storage and LLM keys being absent from the web bundle. In the UI, all of these worked: empty state, add sheet, upload through the web gallery file chooser, the analyzing banner and overlay, the image still showing after reload, tag editing (field and chips) saved to the database, delete confirm (cancel and confirm), the outfits screen (chips, stale hint, loading, 3 cards), Completa el look (loading, product cards showing 'Ver precio en tienda', 'Guardado' cached badge, product link and store search links opening in a new tab) and back navigation. Problems found: images of soft-deleted garments are still served; some 'products' are really category pages; router.back() has no fallback when there is no history; the look screen spins forever if polling fails; several touch targets are smaller than 44px. No deprecated Expo packages detected. No SafeAreaView issues detected (the app uses useSafeAreaInsets).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/garments/{id}/image", "issue": "Still returns 200 with the image after the garment is soft-deleted, because the query does not filter is_deleted (server.py:235). Outfit cards that point to a deleted garment still show its photo, labelled 'prenda'."},
+      {"endpoint": "POST /api/looks (ai.search_products)", "issue": "Category or listing pages are shown as specific products. Example: 'BLAZER TRAJE CONFORT - Gris' links to https://www.zara.com/es/es/hombre-blazer-ajustado-l5713.html, which is a category page. 'Americana Slim Fit (gris)' links to https://www2.hm.com/es_es/hombre/compra-por-producto/americanas-y-trajes/americanas.html?colorWithNames=gris_808080. Zara 'man-shoes-white-sneakers-l19333.html' is the same problem. The only checks today are that the URL appeared in the search results and is on a store domain (ai.py:220-236)."},
+      {"endpoint": "POST /api/looks", "issue": "price was null for all 8 products seen across 3 searches, because _price_supported is very strict. The spec allows this, but in practice prices are never shown."},
+      {"endpoint": "LLM tasks (server.py:150,248,297)", "issue": "Model calls run inside the global LLM_LOCK with no timeout. One hung call would block every analysis, outfit and search for all devices. Wrap them in asyncio.wait_for(...)."},
+      {"endpoint": "POST /api/garments/{id}/reanalyze", "issue": "get_object is not wrapped in try/except (server.py:217), so a storage failure returns a raw 500 instead of a clear 502."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Garment modal / Outfits / Look back buttons", "issue": "router.back() is called with no fallback when canGoBack() is false. Opened from a deep link or after a page refresh, Save, the close X and 'Ir al armario' do nothing, and the console shows \"The action 'GO_BACK' was not handled\". The save itself does succeed. Checked on garment/[id].tsx:51,60 and outfits.tsx:75; outfits.tsx:109 and look.tsx:113,127 use the same pattern.", "testID": "garment-save-button, garment-close-button, go-wardrobe-button", "priority": "MEDIUM"},
+      {"component": "Completa el look", "issue": "loading = !look || pending (look.tsx:51) ignores q.isError. If GET /looks/{id} fails, the spinner never stops and there is no error message or retry.", "testID": "look-loading", "priority": "MEDIUM"},
+      {"component": "Wardrobe header", "issue": "Shows '1 prendas'. It needs singular/plural handling (index.tsx:107).", "testID": "wardrobe-count", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Outfits", "issues": ["Occasion and style chips are 36px tall, below the 44px minimum (occasion-chip-*, style-chip-*)."]},
+      {"screen": "Completa el look", "issues": ["product-link-button-* and store-search-link-* are 40px tall, below 44px."]}
+    ],
+    "react_native_issues": [
+      {"component": "Image upload compression", "issue": "Photos are not resized or compressed on the device before upload; only quality 0.7 is set and there is no size cap. The server accepts up to 15MB and resizes. Reference: /app/frontend/app/index.tsx:72-82"}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_armario_api.py", "/app/backend/tests/manual_look_fresh.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Add is_deleted:False to the garment_image query (server.py:235), and decide how outfits that reference deleted garments should look.",
+    "Filter search results to real product pages using URL patterns per store: Zara '-p\\d+.html', H&M 'productpage.', Mango '/p/', Bershka '-c0p\\d+.html', Pull&Bear '-l\\d{8}'. Move category hits into the search links instead of showing them as products.",
+    "Wherever router.back() is used, check router.canGoBack() first and fall back to router.replace('/') or '/outfits'.",
+    "Handle q.isError on look.tsx (show the error box and the retry button).",
+    "Put asyncio.wait_for timeouts around the model calls inside LLM_LOCK; wrap get_object in reanalyze in try/except.",
+    "Make chips, product-link buttons and store links at least 44px tall; fix the '1 prendas' plural.",
+    "Optional: resize/compress photos on the device before upload (expo-image-manipulator)."
+  ],
+  "critical_code_review_comments": [
+    "The global LLM_LOCK runs all model work for all users one at a time. That fits the Universal Key concurrency limit, but searches that take 60-120s will make other users' garment analysis queue behind them.",
+    "The search cache is keyed by the query text only, so different devices share results. That is fine because the results contain no personal data.",
+    "The native build (camera/gallery picker, image headers) was not tested; only the web preview was."
+  ],
+  "updated_files": ["/app/backend/tests/test_armario_api.py", "/app/backend/tests/manual_look_fresh.py", "/app/backend/tests/fixtures/shirt.jpg", "/app/backend/tests/fixtures/jeans.jpg"],
+  "success_rate": {"backend": "95% (19/20)", "frontend": "~90% (all core flows work; back navigation from deep links and the look error state fail)"},
+  "seed_data_creation": "Test devices TEST-dev-*, TEST-ui-upload-0001 and TEST-big-000001; all garments created were soft-deleted by id. On test-device-0001 (the main agent's device), I added 1 new outfit set (trabajo/hombre) and a few look records. The ajuste tag on garment 9293f745 was edited and then put back to 'regular'.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: cd /app/backend && python -m pytest tests/test_armario_api.py -n 0 -v. The -n 0 is required because xdist is on by default and breaks the shared STATE between tests. Import api_url from tests.conftest. In the web preview, uploads can be driven with page.expect_file_chooser after tapping add-from-gallery-button. Set localStorage device_id to JSON '\"test-device-0001\"' to reuse the seeded wardrobe.",
+  "rca_of_issue": "Deleted image still served: garment_image filters only on id and device_id. Category pages shown as products: search_products accepts any cited URL on a store domain. Endless spinner: the look screen has no error branch when the query fails. Back buttons dead on deep links: there is no navigation history when a screen is opened directly on web."
+}

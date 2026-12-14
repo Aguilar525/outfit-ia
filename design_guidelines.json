@@ -1,0 +1,149 @@
+{
+  "app_name": "Armario AI",
+  "personality": "1 iOS-Native Clean",
+  "personality_one_liner": "A crisp, unopinionated canvas where the user's clothing is the sole focus, combining iOS spacing rhythms with soft sage green accents.",
+  "color": {
+    "surface": "#F2F2F7",
+    "onSurface": "#1C1C1E",
+    "surfaceSecondary": "#FFFFFF",
+    "onSurfaceSecondary": "#2C2C2E",
+    "surfaceTertiary": "#E5E5EA",
+    "onSurfaceTertiary": "#3A3A3C",
+    "surfaceInverse": "#1C1C1E",
+    "onSurfaceInverse": "#F2F2F7",
+    "brand": "#7C9A82",
+    "onBrand": "#FFFFFF",
+    "brandPrimary": "#7C9A82",
+    "onBrandPrimary": "#FFFFFF",
+    "brandSecondary": "#E5EDE7",
+    "onBrandSecondary": "#4A6050",
+    "brandTertiary": "#F2F6F3",
+    "onBrandTertiary": "#2E4033",
+    "muted": "#8E8E93",
+    "success": "#34C759",
+    "onSuccess": "#FFFFFF",
+    "warning": "#FF9500",
+    "onWarning": "#FFFFFF",
+    "error": "#FF3B30",
+    "onError": "#FFFFFF",
+    "info": "#007AFF",
+    "onInfo": "#FFFFFF",
+    "border": "#E5E5EA",
+    "borderStrong": "#C7C7CC",
+    "divider": "#E5E5EA"
+  },
+  "typography": {
+    "displayFontFamily": "Plus Jakarta Sans",
+    "textFontFamily": "Plus Jakarta Sans",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Handle spacing correctly dont have extra spaces where its not required, handle padding and margin corectly and subtle for buttons and components",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 6,
+    "md": 12,
+    "lg": 20,
+    "pill": 999
+  },
+  "shadow_tier": "1",
+  "navigation": "bottom_tabs",
+  "icon_set": "Ionicons",
+  "glassmorphism": {
+    "enabled": "true",
+    "do's": [
+      "Use on the floating 'Generar Outfits' button and FAB.",
+      "Use on the bottom tab bar and sticky headers.",
+      "Use over modals/bottom sheets entry."
+    ],
+    "dont's": [
+      "Never blur body content or list rows.",
+      "Don't blur individual clothing cards in the grid."
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Armario",
+      "purpose": "Home screen displaying all uploaded garments in a clean grid, acting as the user's virtual closet.",
+      "states": {
+        "loading": "Centered spinner with a skeleton grid of squares.",
+        "empty": "Illustration of an empty hanger with text 'Sube fotos de tu ropa para empezar' and a primary CTA 'Añadir ropa'.",
+        "error": "Message 'No se pudo cargar tu armario' with a Retry button."
+      },
+      "layout": "2-column grid displaying garment photos with object-fit cover and `md` radius. Cards fill horizontal space (`space-between`, `gap: md`). Primary sticky FAB (camera icon) in the bottom right for uploading. A wide floating glassmorphism button 'Generar Outfits' sits sticky above the home indicator, pinned at bottom-center."
+    },
+    {
+      "name": "Detalle de Prenda",
+      "purpose": "Modal to view and edit the AI-extracted tags of a specific garment.",
+      "states": {
+        "loading": "Spinner over the image placeholder and skeleton chips.",
+        "empty": "N/A - Screen only accessible via existing item.",
+        "error": "Message 'Error al cargar detalles' with a Retry button."
+      },
+      "layout": "Full-sheet modal. Top 35% height is the garment image. Bottom 65% is a scrollable area displaying categories (Type, Color, Style, Fit, Season, Formality) as groupings of editable chips (`surfaceTertiary`). Sticky 'Guardar' primary button at the bottom wrapped in KeyboardAvoidingView."
+    },
+    {
+      "name": "Outfits",
+      "purpose": "Configure occasion/style preferences and view the 3 AI-generated outfits.",
+      "states": {
+        "loading": "Centered spinner with 'Creando tus mejores looks...'.",
+        "empty": "Message 'No tienes suficientes prendas para crear un outfit' and CTA 'Ir al armario'.",
+        "error": "Message 'Error al generar outfits' with Retry button."
+      },
+      "layout": "Top section features horizontally scrollable chip selectors for Occasion (Casual, Work, Date, Night out) and Style (Men/Women/Unisex). Below, a vertical scroll of 3 Outfit Cards. Each card (`surfaceSecondary`, `md` radius, shadow tier 1) contains a 1-sentence reason at the top, a horizontal scroll row of 3-4 garment squares used, and a full-width 'Completa el look' button at the card's bottom."
+    },
+    {
+      "name": "Completa el look",
+      "purpose": "Displays product search results from stores to fill the identified missing piece of an outfit.",
+      "states": {
+        "loading": "Centered spinner 'Buscando en tiendas...'.",
+        "empty": "Message 'No encontramos productos exactos' and CTA 'Volver'.",
+        "error": "Message 'Error al conectar con las tiendas' with Retry button."
+      },
+      "layout": "Header states the missing item (e.g., 'Falta: Chaqueta de cuero'). Vertical list of product cards. Each card is a horizontal layout: product image on the left (30% width), right side details (Store name, item name, price), and an outline 'Ver en tienda' button. Store logos use initials fallback if real PNG is unavailable."
+    }
+  ],
+  "images": {
+    "empty_wardrobe": {
+      "url": "https://images.unsplash.com/photo-1547587091-d639c1c338b3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzl8MHwxfHNlYXJjaHwxfHwlMjJlbXB0eSUyMGNsb3RoZXMlMjBoYW5nZXIlMjBtaW5pbWFsJTIwd2hpdGUlMjBiYWNrZ3JvdW5kJTIyfGVufDB8fHx8MTc5NzI3NzE2N3ww&ixlib=rb-4.1.0&q=85",
+      "alt": "Minimal empty hanger"
+    },
+    "zara_logo": {
+      "url": "https://images.unsplash.com/photo-1729860648275-7d13c852f576?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzF8MHwxfHNlYXJjaHwxfHwlMjJ6YXJhJTIwbG9nbyUyMHBuZyUyMnxlbnwwfHx8fDE3OTcyNzcxNDR8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Zara"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Design Language: strictly adhere to iOS-Native Clean. The wardrobe app should frame the user's clothing imagery with neutral off-whites (`surface`, `surfaceSecondary`) and utilize a soft sage green (`brand`) exclusively for primary actions and highlights.",
+    "Typography constraints: Max weight is 500 across all screens. Hierarchy should be created through font size (`sm`, `base`, `lg`, `xl`, `2xl`) rather than bold weights.",
+    "Layout implementation: Armario cards must fill the horizontal space using Flexbox (`flexWrap: 'wrap'`, `justifyContent: 'space-between'`, `gap: md`), strictly avoiding half-width orphans on the left.",
+    "Images & Logos: For 'Completa el look', use the `initials` avatar fallback on a `brandTertiary` background for Zara, Mango, H&M, etc., if a pure transparent PNG isn't available. Avoid messy unsplash images for store logos if possible.",
+    "Glassmorphism: Use `expo-blur` for the sticky 'Generar Outfits' button over the grid in the Armario. Ensure contrast using a subtle brand tint overlay behind the blur.",
+    "Haptics: Provide haptic feedback on chip selection (Occasion/Style tags), opening the detail modal, and clicking primary CTAs."
+  ]
+}
