@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, File, Header, HTTPException, Query, Response, UploadFile
 from motor.motor_asyncio import AsyncIOMotorClient
 from PIL import Image, ImageOps
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
@@ -23,6 +23,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 import ai  # noqa: E402
+import weather  # noqa: E402
 from storage import APP_NAME, get_object, put_object  # noqa: E402
 
 mongo_url = os.environ['MONGO_URL']
@@ -42,6 +43,15 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("device_id", ASCENDING), ("created_at", DESCENDING)], name="device_created"),
     ],
     "looks": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "style_sets": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("device_id", ASCENDING), ("created_at", DESCENDING)], name="device_created"),
+    ],
+    "favorites": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("device_id", ASCENDING), ("source_key", ASCENDING)], name="device_source", unique=True),
+        IndexModel([("device_id", ASCENDING), ("created_at", DESCENDING)], name="device_created"),
+    ],
     "search_cache": [IndexModel([("key", ASCENDING)], name="key", unique=True)],
 }
 
@@ -124,11 +134,32 @@ class TagsUpdate(BaseModel):
 class OutfitRequest(BaseModel):
     occasion: Literal["casual", "trabajo", "cita", "noche"]
     style: Literal["hombre", "mujer", "unisex"]
+    use_weather: bool = False
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lon: Optional[float] = Field(None, ge=-180, le=180)
+    city: Optional[str] = Field(None, max_length=80)
 
 
 class LookRequest(BaseModel):
-    outfit_set_id: str
-    index: int
+    name: str
+    why: str = ""
+    query: str = ""
+    style: Literal["hombre", "mujer", "unisex"] = "unisex"
+    budget: Optional[Literal["bajo", "medio", "alto"]] = None
+
+
+class StyleRequest(BaseModel):
+    target: Literal["streetwear", "smart_casual", "minimalista", "old_money", "deportivo", "clasico_casual"]
+    gender: Literal["hombre", "mujer", "unisex"]
+    budget: Optional[Literal["bajo", "medio", "alto"]] = None
+    occasion: Optional[Literal["casual", "trabajo", "cita", "noche"]] = None
+
+
+class FavoriteRequest(BaseModel):
+    kind: Literal["wardrobe", "style"]
+    source_key: str = Field(min_length=1, max_length=120)
+    outfit: dict
+    context: dict = {}
 
 
 def garment_out(doc: dict) -> Garment:
@@ -247,10 +278,10 @@ async def garment_image(gid: str, d: str = Query(...)):
 
 
 # ---------------------------------------------------------------- outfits
-async def outfits_task(set_id: str, items: list[dict], occasion: str, style: str):
+async def outfits_task(set_id: str, items: list[dict], occasion: str, style: str, weather_line: Optional[str]):
     try:
         async with LLM_LOCK:
-            outfits = await asyncio.wait_for(ai.generate_outfits(items, occasion, style), LLM_TIMEOUT)
+            outfits = await asyncio.wait_for(ai.generate_outfits(items, occasion, style, weather_line), LLM_TIMEOUT)
         if not outfits:
             raise ValueError("empty")
         await db.outfit_sets.update_one({"id": set_id}, {"$set": {"status": "ready", "outfits": outfits}})
@@ -260,7 +291,25 @@ async def outfits_task(set_id: str, items: list[dict], occasion: str, style: str
 
 
 def set_out(doc: dict) -> dict:
-    return {k: doc.get(k) for k in ("id", "status", "occasion", "style", "outfits", "error", "created_at")}
+    return {k: doc.get(k) for k in ("id", "status", "occasion", "style", "outfits", "error", "created_at", "weather")}
+
+
+async def fetch_weather(lat: Optional[float], lon: Optional[float], city: Optional[str]) -> dict:
+    if (lat is None or lon is None) and not (city or "").strip():
+        raise HTTPException(400, "Indica tu ubicación o tu ciudad")
+    try:
+        return await run_in_threadpool(weather.get_weather, lat, lon, city)
+    except LookupError:
+        raise HTTPException(404, "No encontramos esa ciudad. Revisa el nombre.")
+    except Exception as exc:
+        logger.error("weather failed: %s", exc)
+        raise HTTPException(503, "No pudimos consultar el tiempo ahora mismo.")
+
+
+@api_router.get("/weather")
+async def get_weather(lat: Optional[float] = Query(None, ge=-90, le=90), lon: Optional[float] = Query(None, ge=-180, le=180),
+                      city: Optional[str] = Query(None, max_length=80)):
+    return await fetch_weather(lat, lon, city)
 
 
 @api_router.post("/outfits")
@@ -270,10 +319,11 @@ async def create_outfits(body: OutfitRequest, x_device_id: Optional[str] = Heade
                                    {"_id": 0, "id": 1, "tags": 1}).to_list(100)
     if len(items) < 2:
         raise HTTPException(400, "Necesitas al menos 2 prendas analizadas para crear outfits")
+    w = await fetch_weather(body.lat, body.lon, body.city) if body.use_weather else None
     doc = {"id": str(uuid.uuid4()), "device_id": dev, "status": "pending", "occasion": body.occasion,
-           "style": body.style, "outfits": [], "error": None, "created_at": now_iso()}
+           "style": body.style, "outfits": [], "error": None, "weather": w, "created_at": now_iso()}
     await db.outfit_sets.insert_one(doc.copy())
-    spawn(outfits_task(doc["id"], items, body.occasion, body.style))
+    spawn(outfits_task(doc["id"], items, body.occasion, body.style, weather.weather_text(w) if w else None))
     return set_out(doc)
 
 
@@ -296,14 +346,14 @@ def cache_key(query: str, style: str) -> str:
     return re.sub(r"\s+", " ", f"{query} | {style}".lower()).strip()
 
 
-async def look_task(look_id: str, key: str, query: str, piece_name: str):
+async def look_task(look_id: str, key: str, query: str, piece_name: str, budget: Optional[str]):
     try:
         async with LLM_LOCK:
             cached = await db.search_cache.find_one({"key": key}, {"_id": 0})
             if cached and datetime.fromisoformat(cached["created_at"]) > datetime.now(timezone.utc) - CACHE_TTL:
                 result = cached["result"]
             else:
-                result = await asyncio.wait_for(ai.search_products(query, piece_name), 150)
+                result = await asyncio.wait_for(ai.search_products(query, piece_name, budget), 150)
                 await db.search_cache.update_one({"key": key}, {"$set": {"key": key, "result": result, "created_at": now_iso()}},
                                                  upsert=True)
         await db.looks.update_one({"id": look_id}, {"$set": {"status": "ready", **result}})
@@ -321,25 +371,24 @@ def look_out(doc: dict) -> dict:
 @api_router.post("/looks")
 async def create_look(body: LookRequest, x_device_id: Optional[str] = Header(None)):
     dev = device(x_device_id)
-    oset = await db.outfit_sets.find_one({"id": body.outfit_set_id, "device_id": dev, "status": "ready"}, {"_id": 0})
-    if not oset or not (0 <= body.index < len(oset["outfits"])):
-        raise HTTPException(404, "Outfit no encontrado")
-    piece = oset["outfits"][body.index]["missing_piece"]
-    style_word = {"hombre": "hombre", "mujer": "mujer", "unisex": ""}[oset["style"]]
-    query = piece["query"] or piece["name"]
+    name = body.name.strip()[:80]
+    if not name:
+        raise HTTPException(400, "Falta la prenda a buscar")
+    style_word = {"hombre": "hombre", "mujer": "mujer", "unisex": ""}[body.style]
+    query = (body.query.strip() or name)[:100]
     if style_word and style_word not in query.lower():
         query = f"{query} {style_word}"
-    key = cache_key(query, oset["style"])
-    doc = {"id": str(uuid.uuid4()), "device_id": dev, "piece": {**piece, "query": query}, "status": "pending",
-           "products": [], "search_links": ai.store_search_links(query), "error": None, "cached": False,
-           "created_at": now_iso()}
+    key = cache_key(query, f"{body.style}|{body.budget or ''}")
+    doc = {"id": str(uuid.uuid4()), "device_id": dev, "piece": {"name": name, "why": body.why[:200], "query": query},
+           "status": "pending", "products": [], "search_links": ai.store_search_links(query), "error": None,
+           "cached": False, "created_at": now_iso()}
     cached = await db.search_cache.find_one({"key": key}, {"_id": 0})
     if cached and datetime.fromisoformat(cached["created_at"]) > datetime.now(timezone.utc) - CACHE_TTL:
         doc.update(status="ready", cached=True, **cached["result"])
         await db.looks.insert_one(doc.copy())
     else:
         await db.looks.insert_one(doc.copy())
-        spawn(look_task(doc["id"], key, query, piece["name"]))
+        spawn(look_task(doc["id"], key, query, name, body.budget))
     return look_out(doc)
 
 
@@ -349,6 +398,85 @@ async def get_look(look_id: str, x_device_id: Optional[str] = Header(None)):
     if not doc:
         raise HTTPException(404, "Búsqueda no encontrada")
     return look_out(doc)
+
+
+# ---------------------------------------------------------------- change my style
+async def style_task(set_id: str, items: list[dict], body: StyleRequest):
+    try:
+        async with LLM_LOCK:
+            outfits = await asyncio.wait_for(
+                ai.generate_style_outfits(items, body.target, body.budget, body.occasion, body.gender), LLM_TIMEOUT)
+        if not outfits:
+            raise ValueError("empty")
+        await db.style_sets.update_one({"id": set_id}, {"$set": {"status": "ready", "outfits": outfits}})
+    except Exception as exc:
+        logger.exception("style generation failed")
+        await db.style_sets.update_one({"id": set_id}, {"$set": {"status": "error", "error": llm_error_message(exc)}})
+
+
+def style_out(doc: dict) -> dict:
+    return {k: doc.get(k) for k in ("id", "status", "target", "gender", "budget", "occasion", "outfits", "error", "created_at")}
+
+
+@api_router.post("/style-outfits")
+async def create_style_outfits(body: StyleRequest, x_device_id: Optional[str] = Header(None)):
+    dev = device(x_device_id)
+    items = await db.garments.find({"device_id": dev, "is_deleted": False, "status": "ready"},
+                                   {"_id": 0, "id": 1, "tags": 1}).to_list(100)
+    doc = {"id": str(uuid.uuid4()), "device_id": dev, "status": "pending", **body.model_dump(),
+           "outfits": [], "error": None, "created_at": now_iso()}
+    await db.style_sets.insert_one(doc.copy())
+    spawn(style_task(doc["id"], items, body))
+    return style_out(doc)
+
+
+@api_router.get("/style-outfits/latest")
+async def latest_style(x_device_id: Optional[str] = Header(None)):
+    doc = await db.style_sets.find_one({"device_id": device(x_device_id)}, {"_id": 0}, sort=[("created_at", -1)])
+    return style_out(doc) if doc else None
+
+
+@api_router.get("/style-outfits/{set_id}")
+async def get_style(set_id: str, x_device_id: Optional[str] = Header(None)):
+    doc = await db.style_sets.find_one({"id": set_id, "device_id": device(x_device_id)}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Outfits no encontrados")
+    return style_out(doc)
+
+
+# ---------------------------------------------------------------- favourites
+def fav_out(doc: dict) -> dict:
+    return {k: doc.get(k) for k in ("id", "kind", "source_key", "outfit", "context", "created_at")}
+
+
+@api_router.get("/favorites")
+async def list_favorites(x_device_id: Optional[str] = Header(None)):
+    docs = await db.favorites.find({"device_id": device(x_device_id), "is_deleted": {"$ne": True}}, {"_id": 0}) \
+        .sort("created_at", -1).to_list(200)
+    return [fav_out(d) for d in docs]
+
+
+@api_router.post("/favorites")
+async def add_favorite(body: FavoriteRequest, x_device_id: Optional[str] = Header(None)):
+    dev = device(x_device_id)
+    if not isinstance(body.outfit.get("name"), str):
+        raise HTTPException(400, "Outfit no válido")
+    existing = await db.favorites.find_one({"device_id": dev, "source_key": body.source_key}, {"_id": 0})
+    if existing:
+        if existing.get("is_deleted"):
+            await db.favorites.update_one({"id": existing["id"]}, {"$set": {"is_deleted": False, "created_at": now_iso()}})
+        return fav_out(existing)
+    doc = {"id": str(uuid.uuid4()), "device_id": dev, **body.model_dump(), "is_deleted": False, "created_at": now_iso()}
+    await db.favorites.insert_one(doc.copy())
+    return fav_out(doc)
+
+
+@api_router.delete("/favorites/{fav_id}")
+async def delete_favorite(fav_id: str, x_device_id: Optional[str] = Header(None)):
+    res = await db.favorites.update_one({"id": fav_id, "device_id": device(x_device_id)}, {"$set": {"is_deleted": True}})
+    if not res.matched_count:
+        raise HTTPException(404, "Favorito no encontrado")
+    return {"ok": True}
 
 
 app.include_router(api_router)
@@ -362,6 +490,7 @@ async def start_index_build():
     # garments left mid-analysis by a restart
     await db.garments.update_many({"status": "analyzing"}, {"$set": {"status": "error", "error": "Análisis interrumpido. Reintenta."}})
     await db.outfit_sets.update_many({"status": "pending"}, {"$set": {"status": "error", "error": "Generación interrumpida. Reintenta."}})
+    await db.style_sets.update_many({"status": "pending"}, {"$set": {"status": "error", "error": "Generación interrumpida. Reintenta."}})
     await db.looks.update_many({"status": "pending"}, {"$set": {"status": "error", "error": "Búsqueda interrumpida. Reintenta."}})
 
 

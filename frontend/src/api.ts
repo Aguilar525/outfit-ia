@@ -27,6 +27,17 @@ export type Outfit = {
   missing_piece: { name: string; why: string; query: string };
 };
 
+export type Weather = {
+  place: string;
+  temp_now: number;
+  temp_max: number;
+  temp_min: number;
+  rain_prob: number;
+  description: string;
+};
+
+export type LocationInput = { lat: number; lon: number } | { city: string };
+
 export type OutfitSet = {
   id: string;
   status: "pending" | "ready" | "error";
@@ -34,6 +45,29 @@ export type OutfitSet = {
   style: string;
   outfits: Outfit[];
   error: string | null;
+  weather: Weather | null;
+};
+
+export type StylePiece = { slot: string; owned_id: string | null; name: string; query: string };
+export type StyleOutfit = { name: string; explanation: string; pieces: StylePiece[] };
+export type StyleSet = {
+  id: string;
+  status: "pending" | "ready" | "error";
+  target: string;
+  gender: string;
+  budget: string | null;
+  occasion: string | null;
+  outfits: StyleOutfit[];
+  error: string | null;
+};
+
+export type Favorite = {
+  id: string;
+  kind: "wardrobe" | "style";
+  source_key: string;
+  outfit: Outfit | StyleOutfit;
+  context: { style?: string; gender?: string; budget?: string | null; label?: string };
+  created_at: string;
 };
 
 export type Product = { name: string; store: string; price: string | null; url: string; image: string | null };

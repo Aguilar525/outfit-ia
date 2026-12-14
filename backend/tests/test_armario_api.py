@@ -118,28 +118,58 @@ class TestOutfits:
         for o in d["outfits"]:
             assert set(o["item_ids"]) <= set(STATE["ids"])
             assert o["reason"] and o["missing_piece"]["name"]
+        assert d["weather"] is None
         STATE["set"] = d["id"]
+        STATE["piece"] = d["outfits"][0]["missing_piece"]
+
+    # weather-aware outfits (city path)
+    def test_generate_with_weather_city(self):
+        r = requests.post(api_url("/outfits"), headers=H, json={"occasion": "casual", "style": "hombre",
+                          "use_weather": True, "city": "Madrid"}, timeout=60)
+        assert r.status_code == 200, r.text
+        d = r.json()
+        w = d["weather"]
+        assert w and w["place"] == "Madrid" and isinstance(w["temp_max"], int)
+        d = poll(api_url(f"/outfits/{d['id']}"), H, lambda s: s["status"] != "pending", timeout=240)
+        assert d["status"] == "ready", d
+        assert d["weather"]["place"] == "Madrid"
+        STATE["latest"] = d["id"]
+        print("WEATHER OUTFITS", [o.get("reason") for o in d["outfits"]])
+
+    def test_weather_unknown_city_outfits(self):
+        r = requests.post(api_url("/outfits"), headers=H, json={"occasion": "casual", "style": "hombre",
+                          "use_weather": True, "city": "Xqzzqplkville"}, timeout=60)
+        assert r.status_code == 404
+        r = requests.post(api_url("/outfits"), headers=H, json={"occasion": "casual", "style": "hombre",
+                          "use_weather": True}, timeout=60)
+        assert r.status_code == 400
 
     def test_latest_and_isolation(self):
         d = requests.get(api_url("/outfits/latest"), headers=H, timeout=30).json()
-        assert d["id"] == STATE["set"]
+        assert d["id"] == STATE.get("latest", STATE["set"])
         assert requests.get(api_url(f"/outfits/{STATE['set']}"), headers=HO, timeout=30).status_code == 404
         assert requests.get(api_url("/outfits/latest"), headers=HO, timeout=30).json() is None
 
 
+def look_body():
+    p = STATE["piece"]
+    return {"name": p["name"], "why": p.get("why", ""), "query": p.get("query", ""), "style": "hombre"}
+
+
 # --- complete the look
 class TestLooks:
-    def test_bad_index(self):
-        r = requests.post(api_url("/looks"), headers=H, json={"outfit_set_id": STATE["set"], "index": 9}, timeout=30)
-        assert r.status_code == 404
+    def test_empty_name(self):
+        r = requests.post(api_url("/looks"), headers=H, json={"name": "   "}, timeout=30)
+        assert r.status_code == 400
 
     def test_search_products(self):
-        r = requests.post(api_url("/looks"), headers=H, json={"outfit_set_id": STATE["set"], "index": 0}, timeout=30)
+        r = requests.post(api_url("/looks"), headers=H, json=look_body(), timeout=30)
         assert r.status_code == 200, r.text
         d = r.json()
         assert len(d["search_links"]) == 5
         if d["status"] != "ready":
             d = poll(api_url(f"/looks/{d['id']}"), H, lambda x: x["status"] != "pending", timeout=280, every=6)
+        assert d["piece"]["name"] == STATE["piece"]["name"]
         print("LOOK", d["status"], d.get("cached"), d["products"], d.get("error"))
         assert d["status"] == "ready", d
         for p in d["products"]:
@@ -150,7 +180,7 @@ class TestLooks:
         STATE["products"] = d["products"]
 
     def test_cached_second_call(self):
-        r = requests.post(api_url("/looks"), headers=H, json={"outfit_set_id": STATE["set"], "index": 0}, timeout=30)
+        r = requests.post(api_url("/looks"), headers=H, json=look_body(), timeout=30)
         d = r.json()
         assert d["status"] == "ready" and d["cached"] is True
         assert d["products"] == STATE["products"]

@@ -22,3 +22,13 @@ Emergent managed storage · AI with built-in web search (Emergent key) · Spain/
 - P1: Product images when verifiable; more reliable price extraction
 - P1: Save favourite outfits
 - P2: Weather-aware suggestions, share outfit card, dark mode
+
+## Iteration 2 (2026-12-14)
+- Favourites: heart on wardrobe outfits and style looks; Favoritos screen (soft delete, per-device)
+- Weather looks: Open-Meteo (no key); device location with permission flow or typed city; toggle on by default; outfits adapted + "Adaptados al tiempo" line
+- Cambia tu estilo: 6 target styles, gender, optional budget/occasion; 3 complete looks reusing owned garments; inline verified store search per item to buy (budget-aware, cached)
+- Tested: backend 36/37 → fixed (lat/lon validation, 503 weather), UI polish (weather panel above generate, fav busy/error)
+
+## Backlog
+- Product images when verifiable; better price extraction
+- Share outfit card; affiliate links; dark mode

@@ -12,7 +12,8 @@
       "bundleIdentifier": "com.emergent.outfitia.dxs9y7",
       "infoPlist": {
         "NSCameraUsageDescription": "Fotografía tu ropa para crear outfits",
-        "NSPhotoLibraryUsageDescription": "Elige fotos de tu ropa para analizarlas"
+        "NSPhotoLibraryUsageDescription": "Elige fotos de tu ropa para analizarlas",
+        "NSLocationWhenInUseUsageDescription": "Adapta tus outfits al tiempo de hoy"
       }
     },
     "android": {
@@ -22,7 +23,8 @@
       },
       "package": "com.emergent.outfitia.dxs9y7",
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_COARSE_LOCATION"
       ]
     },
     "web": {
@@ -52,6 +54,12 @@
         {
           "photosPermission": "Elige fotos de tu ropa para analizarlas",
           "cameraPermission": "Fotografía tu ropa para crear outfits"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Adapta tus outfits al tiempo de hoy"
         }
       ]
     ],

@@ -1,0 +1,45 @@
+{
+  "summary": "Iteration 2 (favourites, weather looks, 'Cambia tu estilo'). Backend: 36/37 pytest pass. That covers weather city/latlon/404/400, outfits with use_weather (weather present, reasons mention fog/temps) and without (weather null), the new /api/looks body with polling and a cached second call, style-outfits for a zero-garment device (3 complete looks, owned_id null) plus latest/isolation, owned_id valid for test-device-0001, and favourites (idempotent, soft-delete, restore, isolation, 404s). The only failure: an out-of-range lat/lon returns 502, and the ingress turns any 502 into a Cloudflare HTML page, so the user never sees the JSON detail. Frontend: every requested flow passed in a 375x667 viewport. Heart in the header opens the Favoritos empty state. The 'Cambia tu estilo' card shows chips and the 3 latest looks with an owned thumbnail ('Ya lo tienes'). Tapping a to-buy piece shows an inline loading state, then 3 products and 5 store links. Hearts on looks and outfits save to Favoritos. On the weather panel, an unknown city shows an error, 'Madrid' shows a summary, and generating shows 'Adaptados al tiempo: -1°–13°, niebla (Madrid)'. 'Completa el look' works from the outfit card and from a favourite, with the piece name and results shown. Inline search also works on a favourite style look, and unfavouriting removes the card. From the zero-garment empty state, 'Cambiar mi estilo' generates 3 looks in about 12 s and the stale hint and back navigation work. No page errors. No deprecated Expo packages found (expo-location and expo-image are used, not expo-av).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/weather, POST /api/outfits (use_weather)", "issue": "Upstream weather failures and out-of-range lat/lon (e.g. 999) raise HTTP 502. Through the public ingress, a 502 body is replaced with a Cloudflare HTML page, so the frontend shows the generic 'Algo salió mal...' instead of 'No pudimos consultar el tiempo ahora mismo.' lat/lon are not range-validated: they should be 422/400 (Query(ge=-90, le=90) / (ge=-180, le=180), and the same in OutfitRequest). Use 503 for upstream failures. Ref: server.py:297-311, 138-139"},
+      {"endpoint": "POST /api/favorites", "issue": "source_key accepts an empty string and outfit is an unbounded dict (no size limit). When restoring a soft-deleted favourite, the response returns the stale created_at. Ref: server.py:158-162, 463-467"},
+      {"endpoint": "POST /api/style-outfits", "issue": "ai.generate_style_outfits does not enforce what the prompt requires: exactly 3 outfits, each with parte de arriba, parte de abajo and calzado (or a vestido), and slot values within SLOTS. A partial LLM reply is stored as 'ready'. Ref: ai.py:169-185"}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Favorites list numbering", "issue": "Card kicker numbers come from the position in the favourites list ('OUTFIT 1', 'LOOK 2'), and they renumber after an unsave. They are also testID indices, so the IDs shift when a card is removed. Consider using f.id for testIDs and dropping or keeping the original numbering.", "testID": "fav-style-card-{i}", "priority": "low"},
+      {"component": "FavButton", "issue": "The busy prop is never passed and toggle has no onError or optimistic state. A double tap during the mutation can POST, then DELETE using a stale byKey, and failures are silent.", "testID": "style-outfit-fav-button-*, outfit-fav-button-*", "priority": "low"}
+    ],
+    "integration_issues": [
+      {"flow": "Weather error message", "issue": "Because of the 502-to-HTML replacement, a weather outage shows a generic error instead of the Spanish detail.", "affected_testIDs": ["weather-error", "outfits-error"]}
+    ],
+    "design_issues": [
+      {"screen": "Outfits", "issues": ["The 'Según el tiempo de hoy' panel sits BELOW the 'Generar outfits' button, so users set the location after they would tap generate. Move it above the button.", "With the switch ON and no location or city set, generate silently sends use_weather:false. No hint tells the user that weather was not applied.", "'Usar mi ubicación' button label wraps onto 2 lines at 375 px."]},
+      {"screen": "Cambia tu estilo / Outfits", "issues": ["Chips are 36 px tall (below the 44 px minimum) and have no hitSlop. Ref: src/components/ui.tsx:61,121", "The selected chip (light green background, green text) has low contrast.", "The 'Completa el look' secondary button (pale green on green-grey) looks disabled and has low contrast."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter2_style_fav_weather.py", "/app/backend/tests/test_armario_api.py", "/app/test_reports/pytest/pytest_iter2.xml"],
+  "action_items": [
+    "Validate the lat/lon ranges (422) and return 503 instead of 502 for weather upstream errors (server.py fetch_weather), so the Spanish detail reaches the UI through the ingress.",
+    "Move WeatherPanel above the generate button on the Outfits screen. Show a hint when the switch is ON but no location is set.",
+    "Raise Chip touch targets to 44 px (minHeight or hitSlop) and improve contrast for selected chips and the secondary button.",
+    "Pass busy={favs.toggle.isPending} to FavButton and add onError feedback to favourite toggles.",
+    "Validate the structure of style-outfits server-side (3 outfits; required slots; normalise slot to SLOTS) and reject an empty source_key on favourites."
+  ],
+  "critical_code_review_comments": [
+    "WeatherPanel: a city saved in storage always wins over GPS on the next mount, even after the user taps 'Usar mi ubicación'.",
+    "outfits.tsx stale hint ignores weather/location changes (only occasion/style are compared).",
+    "Favourite wardrobe outfits keep item_ids. If a garment is later deleted, the favourite shows a broken or blank thumbnail (the image returns 404) with no fallback. The same applies to owned pieces in favourite style looks."
+  ],
+  "updated_files": ["/app/backend/tests/test_armario_api.py (updated to the new /api/looks body; added weather outfits tests)", "/app/backend/tests/test_iter2_style_fav_weather.py (new)"],
+  "success_rate": {"backend": "97% (36/37)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "No seed data. Tests used TEST- devices (their garments were deleted; their style sets and outfit sets remain because no delete route exists). On test-device-0001 they generated 1 new outfit set (Madrid weather), which is now its latest set. The 2 favourites created there were removed through the UI and the API.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -n 0. Style-outfit slot values are Spanish ('parte de arriba', 'parte de abajo', 'calzado', 'capa', 'accesorio'). LLM calls took about 10-15 s each in this run. The 'Escribir ciudad' path works in headless mode. Favourites testIDs use the list index (fav-outfit-card-{i}, fav-style-card-{i}), and the indices shift after an unsave.",
+  "rca_of_issue": "502 masking: the backend returns 502 with a JSON detail (confirmed on internal port 8001), but the public ingress (Cloudflare) replaces 502 responses with an HTML error page (text/html). The api.ts res.json() then fails and the UI falls back to the generic message. Mitigation: return 503 for upstream failures, or 4xx for invalid input."
+}

@@ -3,9 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api, Garment, OutfitSet } from "@/src/api";
+import { api, Garment, LocationInput, OutfitSet } from "@/src/api";
+import { WeatherPanel } from "@/src/components/weather-panel";
+import { useFavorites } from "@/src/favorites";
 import { Button, Chip, goBack, StateBox } from "@/src/components/ui";
 import { OutfitCard } from "@/src/components/outfit-card";
 import { font, makeStyles, spacing, useTheme } from "@/src/theme";
@@ -32,6 +35,9 @@ export default function Outfits() {
   const [setId, setSetId] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [weatherState, setWeatherState] = useState<{ enabled: boolean; loc: LocationInput | null }>({ enabled: false, loc: null });
+  const loc = weatherState.loc;
+  const favs = useFavorites();
 
   const garments = useQuery({ queryKey: ["garments"], queryFn: () => api<Garment[]>("/garments") });
   const latest = useQuery({ queryKey: ["outfits-latest"], queryFn: () => api<OutfitSet | null>("/outfits/latest") });
@@ -59,7 +65,7 @@ export default function Outfits() {
     setStarting(true);
     setStartError(null);
     try {
-      const s = await api<OutfitSet>("/outfits", { method: "POST", body: { occasion, style } });
+      const s = await api<OutfitSet>("/outfits", { method: "POST", body: { occasion, style, use_weather: !!loc, ...(loc ?? {}) } });
       setSetId(s.id);
     } catch (e) {
       setStartError(e instanceof Error ? e.message : "Error al generar outfits");
@@ -87,6 +93,12 @@ export default function Outfits() {
     const stale = set.data.occasion !== occasion || set.data.style !== style;
     results = (
       <View style={{ gap: spacing.lg }}>
+        {favs.error ? <Text style={styles.stale} testID="fav-error">{favs.error}</Text> : null}
+        {set.data.weather ? (
+          <Text style={styles.weatherUsed} testID="outfits-weather-used">
+            Adaptados al tiempo: {set.data.weather.temp_min}°–{set.data.weather.temp_max}°, {set.data.weather.description} ({set.data.weather.place})
+          </Text>
+        ) : null}
         {stale ? <Text style={styles.stale} testID="outfits-stale-hint">Has cambiado las preferencias. Pulsa “Generar outfits” para actualizar.</Text> : null}
         {set.data.outfits.map((o, i) => (
           <OutfitCard
@@ -94,7 +106,19 @@ export default function Outfits() {
             index={i}
             outfit={o}
             garments={byId}
-            onComplete={() => router.push({ pathname: "/look", params: { setId: set.data!.id, index: String(i) } })}
+            saved={favs.isSaved(`${set.data!.id}:${i}`)}
+            favBusy={favs.toggle.isPending}
+            onToggleFav={() =>
+              favs.toggle.mutate({
+                kind: "wardrobe",
+                source_key: `${set.data!.id}:${i}`,
+                outfit: o,
+                context: { style: set.data!.style, label: `${OCCASIONS.find((x) => x.key === set.data!.occasion)?.label ?? ""} · ${STYLES.find((x) => x.key === set.data!.style)?.label ?? ""}` },
+              })
+            }
+            onComplete={() =>
+              router.push({ pathname: "/look", params: { name: o.missing_piece.name, why: o.missing_piece.why, query: o.missing_piece.query, style: set.data!.style } })
+            }
           />
         ))}
       </View>
@@ -124,11 +148,19 @@ export default function Outfits() {
             <Chip key={o.key} testID={`style-chip-${o.key}`} label={o.label} selected={style === o.key} onPress={() => setStyle(o.key)} />
           ))}
         </ScrollView>
-        <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.sm }}>
-          <Button testID="generate-outfits-submit-button" label="Generar outfits" icon="sparkles-outline" loading={pending} disabled={ready < 2} onPress={generate} />
-        </View>
       </View>
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xl }}>{results}</ScrollView>
+      <KeyboardAwareScrollView bottomOffset={spacing.xl} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xl, gap: spacing.lg }}>
+        {garments.isSuccess && ready >= 2 ? (
+          <>
+            <WeatherPanel onChange={setWeatherState} />
+            {weatherState.enabled && !loc ? (
+              <Text style={styles.weatherUsed} testID="weather-missing-hint">Sin ubicación los outfits se crearán sin tener en cuenta el tiempo.</Text>
+            ) : null}
+            <Button testID="generate-outfits-submit-button" label="Generar outfits" icon="sparkles-outline" loading={pending} disabled={ready < 2} onPress={generate} />
+          </>
+        ) : null}
+        {results}
+      </KeyboardAwareScrollView>
     </View>
   );
 }
@@ -142,5 +174,6 @@ const useStyles = makeStyles((c) => ({
   label: { fontSize: font.sm, color: c.muted, fontWeight: "500", textTransform: "uppercase", letterSpacing: 0.5, paddingHorizontal: spacing.lg, marginTop: spacing.sm },
   chipScroll: { flexGrow: 0, height: 56 },
   chipRow: { gap: spacing.sm, paddingHorizontal: spacing.lg, alignItems: "center" },
+  weatherUsed: { fontSize: font.sm, color: c.muted },
   stale: { fontSize: font.base, color: c.onBrandSecondary, backgroundColor: c.brandSecondary, padding: spacing.md, borderRadius: 12 },
 }));

@@ -132,10 +132,38 @@ const useStyles = makeStyles((c) => ({
   chipSelected: { backgroundColor: c.brandSecondary, borderColor: c.brandPrimary },
   chipText: { fontSize: font.base, color: c.onSurfaceTertiary },
   chipTextSelected: { color: c.onBrandSecondary },
+  fav: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.surfaceTertiary,
+  },
+  favOn: { backgroundColor: c.brandPrimary },
   state: { alignItems: "center", justifyContent: "center", padding: spacing.xl, gap: spacing.md },
   stateTitle: { fontSize: font.lg, fontWeight: "500", color: c.onSurface, textAlign: "center" },
   stateMsg: { fontSize: font.base, color: c.muted, textAlign: "center", lineHeight: 20 },
 }));
+
+export function FavButton({ saved, onPress, testID, busy }: { saved: boolean; onPress: () => void; testID: string; busy?: boolean }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityLabel={saved ? "Quitar de favoritos" : "Guardar en favoritos"}
+      disabled={busy}
+      onPress={() => {
+        tap();
+        onPress();
+      }}
+      style={({ pressed }) => [styles.fav, saved && styles.favOn, pressed && styles.pressed]}
+    >
+      <Ionicons name={saved ? "heart" : "heart-outline"} size={22} color={saved ? colors.onBrandPrimary : colors.onSurface} />
+    </Pressable>
+  );
+}
 
 export function goBack(router: { canGoBack: () => boolean; back: () => void; replace: (href: any) => void }, fallback: string) {
   if (router.canGoBack()) router.back();

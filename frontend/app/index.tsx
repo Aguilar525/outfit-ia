@@ -108,6 +108,17 @@ export default function Wardrobe() {
         </Text>
       </View>
       <Pressable
+        testID="favorites-header-button"
+        style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.7 }]}
+        onPress={() => {
+          tap();
+          router.push("/favorites");
+        }}
+        accessibilityLabel="Favoritos"
+      >
+        <Ionicons name="heart-outline" size={24} color={colors.onSurface} />
+      </Pressable>
+      <Pressable
         testID="add-clothes-header-button"
         style={({ pressed }) => [styles.addBtn, pressed && { opacity: 0.7 }]}
         onPress={() => {
@@ -140,14 +151,25 @@ export default function Wardrobe() {
           Haz fotos de 5 a 10 prendas que tengas. La IA detectará tipo, color, estilo y más, y luego creará outfits para ti.
         </Text>
         <Button testID="empty-add-clothes-button" label="Añadir ropa" icon="camera-outline" onPress={() => setSheet(true)} style={{ alignSelf: "stretch" }} />
+        <Button testID="empty-change-style-button" label="Cambiar mi estilo sin subir ropa" icon="color-wand-outline" variant="outline" onPress={() => router.push("/style")} />
       </View>
     );
   } else {
     body = (
+      <View style={{ gap: spacing.md }}>
+        <Pressable testID="change-style-card" onPress={() => { tap(); router.push("/style"); }} style={({ pressed }) => [styles.styleCard, pressed && { opacity: 0.85 }]}>
+          <Ionicons name="color-wand-outline" size={24} color={colors.onBrandTertiary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.styleTitle}>Cambia tu estilo</Text>
+            <Text style={styles.styleMsg}>Streetwear, old money, minimalista... Usamos tu ropa y te decimos qué comprar.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.onBrandSecondary} />
+        </Pressable>
       <View style={styles.grid}>
         {garments.map((g) => (
           <GarmentCard key={g.id} g={g} onPress={() => router.push(`/garment/${g.id}`)} />
         ))}
+      </View>
       </View>
     );
   }
@@ -157,7 +179,7 @@ export default function Wardrobe() {
       {header}
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: insets.bottom + 110 }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching && !analyzing} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching && !analyzing} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
       >
         {progress ? (
           <View style={styles.banner} testID="upload-progress-banner">
@@ -283,6 +305,10 @@ const useStyles = makeStyles((c) => ({
   },
   title: { fontSize: 30, fontWeight: "500", color: c.onSurface, letterSpacing: -0.5 },
   subtitle: { fontSize: font.base, color: c.muted, marginTop: 2 },
+  iconBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  styleCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: c.brandTertiary, borderRadius: radius.md, padding: spacing.lg },
+  styleTitle: { fontSize: font.lg, color: c.onBrandTertiary, fontWeight: "500" },
+  styleMsg: { fontSize: font.sm, color: c.onBrandSecondary, lineHeight: 18, marginTop: 2 },
   addBtn: { width: 48, height: 48, borderRadius: radius.pill, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
   card: {

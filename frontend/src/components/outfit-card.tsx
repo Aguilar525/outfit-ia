@@ -3,29 +3,43 @@ import { Image } from "expo-image";
 import { ScrollView, Text, View } from "react-native";
 
 import { Garment, imageUrl, Outfit } from "@/src/api";
-import { Button } from "@/src/components/ui";
+import { Button, FavButton } from "@/src/components/ui";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
-type Props = { outfit: Outfit; index: number; garments: Record<string, Garment>; onComplete: () => void };
+type Props = {
+  outfit: Outfit;
+  index: number;
+  garments: Record<string, Garment>;
+  onComplete: () => void;
+  saved: boolean;
+  onToggleFav: () => void;
+  favBusy?: boolean;
+  testPrefix?: string;
+};
 
-export function OutfitCard({ outfit, index, garments, onComplete }: Props) {
+export function OutfitCard({ outfit, index, garments, onComplete, saved, onToggleFav, favBusy, testPrefix = "outfit" }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   return (
-    <View style={styles.card} testID={`outfit-card-${index}`}>
-      <Text style={styles.kicker}>Outfit {index + 1}</Text>
-      <Text style={styles.name} testID={`outfit-name-${index}`}>{outfit.name}</Text>
-      <Text style={styles.reason} testID={`outfit-reason-${index}`}>{outfit.reason}</Text>
+    <View style={styles.card} testID={`${testPrefix}-card-${index}`}>
+      <View style={styles.headRow}>
+        <View style={{ flex: 1, gap: spacing.xs }}>
+          <Text style={styles.kicker}>Outfit {index + 1}</Text>
+          <Text style={styles.name} testID={`${testPrefix}-name-${index}`}>{outfit.name}</Text>
+        </View>
+        <FavButton testID={`${testPrefix}-fav-button-${index}`} saved={saved} busy={favBusy} onPress={onToggleFav} />
+      </View>
+      <Text style={styles.reason} testID={`${testPrefix}-reason-${index}`}>{outfit.reason}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.items}>
         {outfit.item_ids.map((id) => (
-          <View key={id} style={styles.item} testID={`outfit-${index}-item-${id}`}>
+          <View key={id} style={styles.item} testID={`${testPrefix}-${index}-item-${id}`}>
             <Image source={{ uri: imageUrl(id) }} style={styles.itemImg} contentFit="cover" />
             <Text style={styles.itemLabel} numberOfLines={1}>{garments[id]?.tags.tipo ?? "prenda"}</Text>
           </View>
         ))}
       </ScrollView>
       {outfit.missing_piece.name ? (
-        <View style={styles.missing} testID={`outfit-missing-${index}`}>
+        <View style={styles.missing} testID={`${testPrefix}-missing-${index}`}>
           <Ionicons name="add-circle-outline" size={20} color={colors.onBrandTertiary} />
           <View style={{ flex: 1 }}>
             <Text style={styles.missingTitle}>Falta: {outfit.missing_piece.name}</Text>
@@ -33,7 +47,7 @@ export function OutfitCard({ outfit, index, garments, onComplete }: Props) {
           </View>
         </View>
       ) : null}
-      <Button testID={`complete-look-button-${index}`} label="Completa el look" icon="bag-handle-outline" variant="secondary" onPress={onComplete} />
+      <Button testID={`${testPrefix === "outfit" ? "" : testPrefix + "-"}complete-look-button-${index}`} label="Completa el look" icon="bag-handle-outline" onPress={onComplete} />
     </View>
   );
 }
@@ -51,7 +65,8 @@ const useStyles = makeStyles((c) => ({
     elevation: 1,
   },
   kicker: { fontSize: font.sm, color: c.brandPrimary, fontWeight: "500", textTransform: "uppercase", letterSpacing: 0.5 },
-  name: { fontSize: font.xl, color: c.onSurface, fontWeight: "500", marginTop: -spacing.sm },
+  headRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md },
+  name: { fontSize: font.xl, color: c.onSurface, fontWeight: "500" },
   reason: { fontSize: font.base, color: c.onSurfaceSecondary, lineHeight: 20 },
   items: { gap: spacing.sm },
   item: { width: 96, gap: spacing.xs },

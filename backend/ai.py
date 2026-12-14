@@ -94,11 +94,13 @@ OUTFIT_SYSTEM = (
 )
 
 
-async def generate_outfits(items: list[dict], occasion: str, style: str) -> list[dict]:
+async def generate_outfits(items: list[dict], occasion: str, style: str, weather: str | None = None) -> list[dict]:
     wardrobe = [{"id": it["id"], **it["tags"]} for it in items]
+    weather_line = (f"Tiempo: {weather} Adapta los outfits a este tiempo (capas, abrigo, calzado, lluvia) y menciónalo "
+                    "en la razón cuando sea relevante.\n") if weather else ""
     prompt = (
         f"Armario del usuario (JSON):\n{json.dumps(wardrobe, ensure_ascii=False)}\n\n"
-        f"Ocasión: {OCCASIONS[occasion]}. Estilo: {STYLES[style]}.\n"
+        f"Ocasión: {OCCASIONS[occasion]}. Estilo: {STYLES[style]}.\n{weather_line}"
         "Crea 3 outfits distintos usando SOLO ids de la lista (2 a 5 prendas cada uno; puedes repetir prendas entre outfits "
         "si hay pocas). Para cada outfit identifica UNA prenda que falta y lo mejoraría (que NO esté en el armario).\n"
         "Devuelve SOLO este JSON:\n"
@@ -126,6 +128,60 @@ async def generate_outfits(items: list[dict], occasion: str, style: str) -> list
                 "query": str(mp.get("busqueda") or mp.get("nombre") or "")[:100],
             },
         })
+    return outfits
+
+
+# --- 2b. change my style -------------------------------------------------------------------
+TARGET_STYLES = {
+    "streetwear": "streetwear", "smart_casual": "smart casual", "minimalista": "minimalista",
+    "old_money": "old money", "deportivo": "deportivo / athleisure", "clasico_casual": "casual clásico",
+}
+BUDGETS = {"bajo": "hasta 30 € por prenda", "medio": "entre 30 y 80 € por prenda", "alto": "más de 80 € por prenda"}
+SLOTS = ["parte de arriba", "parte de abajo", "calzado", "capa", "accesorio"]
+
+STYLE_SYSTEM = (
+    "Eres un estilista personal que ayuda a cambiar de estilo. Reutilizas prendas del armario del usuario SOLO si "
+    "encajan de verdad con el estilo objetivo, y propones comprar lo que falte. Respondes solo con JSON válido en español."
+)
+
+
+async def generate_style_outfits(items: list[dict], target: str, budget: str | None, occasion: str | None,
+                                 gender: str) -> list[dict]:
+    wardrobe = [{"id": it["id"], **it["tags"]} for it in items]
+    prompt = (
+        f"Estilo objetivo: {TARGET_STYLES[target]}. Para: {STYLES[gender]}."
+        + (f" Ocasión: {OCCASIONS[occasion]}." if occasion else "")
+        + (f" Presupuesto: {BUDGETS[budget]}." if budget else "")
+        + f"\nArmario del usuario (JSON, puede estar vacío):\n{json.dumps(wardrobe, ensure_ascii=False)}\n\n"
+        "Crea 3 outfits COMPLETOS y distintos en ese estilo. Cada outfit tiene obligatoriamente parte de arriba, parte "
+        "de abajo y calzado (o un vestido que cubra arriba y abajo), y opcionalmente una capa y/o un accesorio. "
+        "Si una prenda del armario encaja, úsala poniendo su id en \"id_armario\"; si no, deja \"id_armario\": null y "
+        "describe la prenda a comprar.\n"
+        "Devuelve SOLO este JSON:\n"
+        '{"outfits": [{"nombre": "título corto", "explicacion": "1-2 frases de por qué encaja con el estilo", '
+        '"prendas": [{"hueco": "parte de arriba|parte de abajo|calzado|capa|accesorio", "id_armario": "id o null", '
+        '"nombre": "p.ej. camisa oxford azul claro", "busqueda": "consulta corta en español para tiendas, p.ej. camisa '
+        'oxford azul hombre"}]}]}'
+    )
+    text = await _stream_text(_chat(STYLE_SYSTEM), UserMessage(text=prompt))
+    data = _extract_json(text)
+    by_id = {it["id"]: it for it in items}
+    outfits = []
+    for o in (data.get("outfits") or [])[:3]:
+        pieces = []
+        for p in (o.get("prendas") or [])[:6]:
+            owned = p.get("id_armario")
+            owned = owned if owned in by_id else None
+            name = str(p.get("nombre") or (by_id[owned]["tags"].get("tipo") if owned else "") or "prenda")[:80]
+            pieces.append({
+                "slot": str(p.get("hueco") or "")[:30],
+                "owned_id": owned,
+                "name": name,
+                "query": "" if owned else str(p.get("busqueda") or name)[:100],
+            })
+        if pieces:
+            outfits.append({"name": str(o.get("nombre") or "Outfit")[:60],
+                            "explanation": str(o.get("explicacion") or "")[:400], "pieces": pieces})
     return outfits
 
 
@@ -204,10 +260,12 @@ def _price_supported(price: str, url: str, title: str, citations: list[dict]) ->
     return any(digits in re.sub(r"[^\d]", "", t) for t in texts)
 
 
-async def search_products(query: str, piece_name: str) -> dict:
+async def search_products(query: str, piece_name: str, budget: str | None = None) -> dict:
+    budget_line = f" Presupuesto: {BUDGETS[budget]}; prioriza productos en ese rango." if budget in BUDGETS else ""
     prompt = (
         f'Busca a la venta "{query}" ({piece_name}) en las webs oficiales de España de Zara, Pull&Bear, Bershka, '
-        "H&M y Mango. Prioriza páginas de producto concretas (no categorías). Intenta cubrir varias tiendas.\n"
+        "H&M y Mango. Prioriza páginas de producto concretas (no categorías). Intenta cubrir varias tiendas."
+        f"{budget_line}\n"
         "Después devuelve SOLO este JSON con 2-3 productos que aparezcan en los resultados de búsqueda:\n"
         '{"productos": [{"nombre": "...", "tienda": "Zara|Pull&Bear|Bershka|H&M|Mango", '
         '"precio": "precio tal cual aparece en el resultado o null", "url": "URL exacta del resultado", '

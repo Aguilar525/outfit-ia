@@ -24,6 +24,8 @@ export default function RootLayout() {
               <Stack.Screen name="garment/[id]" options={{ presentation: "modal" }} />
               <Stack.Screen name="outfits" />
               <Stack.Screen name="look" />
+              <Stack.Screen name="style" />
+              <Stack.Screen name="favorites" />
             </Stack>
           </KeyboardProvider>
         </QueryClientProvider>
