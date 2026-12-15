@@ -30,6 +30,12 @@ export function OutfitCard({ outfit, index, garments, onComplete, saved, onToggl
         <FavButton testID={`${testPrefix}-fav-button-${index}`} saved={saved} busy={favBusy} onPress={onToggleFav} />
       </View>
       <Text style={styles.reason} testID={`${testPrefix}-reason-${index}`}>{outfit.reason}</Text>
+      {outfit.weather_note ? (
+        <View style={styles.weatherNote} testID={`${testPrefix}-weather-note-${index}`}>
+          <Ionicons name="thermometer-outline" size={16} color={colors.onBrandSecondary} />
+          <Text style={styles.weatherNoteText}>{outfit.weather_note}</Text>
+        </View>
+      ) : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.items}>
         {outfit.item_ids.map((id) => (
           <View key={id} style={styles.item} testID={`${testPrefix}-${index}-item-${id}`}>
@@ -67,6 +73,8 @@ const useStyles = makeStyles((c) => ({
   kicker: { fontSize: font.sm, color: c.brandPrimary, fontWeight: "500", textTransform: "uppercase", letterSpacing: 0.5 },
   headRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md },
   name: { fontSize: font.xl, color: c.onSurface, fontWeight: "500" },
+  weatherNote: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: c.brandSecondary, borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  weatherNoteText: { flex: 1, fontSize: font.sm, color: c.onBrandSecondary, lineHeight: 18 },
   reason: { fontSize: font.base, color: c.onSurfaceSecondary, lineHeight: 20 },
   items: { gap: spacing.sm },
   item: { width: 96, gap: spacing.xs },

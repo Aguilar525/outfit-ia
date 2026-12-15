@@ -153,6 +153,10 @@ class StyleRequest(BaseModel):
     gender: Literal["hombre", "mujer", "unisex"]
     budget: Optional[Literal["bajo", "medio", "alto"]] = None
     occasion: Optional[Literal["casual", "trabajo", "cita", "noche"]] = None
+    use_weather: bool = False
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lon: Optional[float] = Field(None, ge=-180, le=180)
+    city: Optional[str] = Field(None, max_length=80)
 
 
 class FavoriteRequest(BaseModel):
@@ -278,10 +282,11 @@ async def garment_image(gid: str, d: str = Query(...)):
 
 
 # ---------------------------------------------------------------- outfits
-async def outfits_task(set_id: str, items: list[dict], occasion: str, style: str, weather_line: Optional[str]):
+async def outfits_task(set_id: str, items: list[dict], occasion: str, style: str, w: Optional[dict]):
     try:
         async with LLM_LOCK:
-            outfits = await asyncio.wait_for(ai.generate_outfits(items, occasion, style, weather_line), LLM_TIMEOUT)
+            outfits = await asyncio.wait_for(
+                ai.generate_outfits(items, occasion, style, w, weather.weather_text(w) if w else ""), LLM_TIMEOUT)
         if not outfits:
             raise ValueError("empty")
         await db.outfit_sets.update_one({"id": set_id}, {"$set": {"status": "ready", "outfits": outfits}})
@@ -323,7 +328,7 @@ async def create_outfits(body: OutfitRequest, x_device_id: Optional[str] = Heade
     doc = {"id": str(uuid.uuid4()), "device_id": dev, "status": "pending", "occasion": body.occasion,
            "style": body.style, "outfits": [], "error": None, "weather": w, "created_at": now_iso()}
     await db.outfit_sets.insert_one(doc.copy())
-    spawn(outfits_task(doc["id"], items, body.occasion, body.style, weather.weather_text(w) if w else None))
+    spawn(outfits_task(doc["id"], items, body.occasion, body.style, w))
     return set_out(doc)
 
 
@@ -401,11 +406,12 @@ async def get_look(look_id: str, x_device_id: Optional[str] = Header(None)):
 
 
 # ---------------------------------------------------------------- change my style
-async def style_task(set_id: str, items: list[dict], body: StyleRequest):
+async def style_task(set_id: str, items: list[dict], body: StyleRequest, w: Optional[dict]):
     try:
         async with LLM_LOCK:
             outfits = await asyncio.wait_for(
-                ai.generate_style_outfits(items, body.target, body.budget, body.occasion, body.gender), LLM_TIMEOUT)
+                ai.generate_style_outfits(items, body.target, body.budget, body.occasion, body.gender, w,
+                                          weather.weather_text(w) if w else ""), LLM_TIMEOUT)
         if not outfits:
             raise ValueError("empty")
         await db.style_sets.update_one({"id": set_id}, {"$set": {"status": "ready", "outfits": outfits}})
@@ -415,7 +421,7 @@ async def style_task(set_id: str, items: list[dict], body: StyleRequest):
 
 
 def style_out(doc: dict) -> dict:
-    return {k: doc.get(k) for k in ("id", "status", "target", "gender", "budget", "occasion", "outfits", "error", "created_at")}
+    return {k: doc.get(k) for k in ("id", "status", "target", "gender", "budget", "occasion", "outfits", "error", "created_at", "weather")}
 
 
 @api_router.post("/style-outfits")
@@ -423,10 +429,12 @@ async def create_style_outfits(body: StyleRequest, x_device_id: Optional[str] = 
     dev = device(x_device_id)
     items = await db.garments.find({"device_id": dev, "is_deleted": False, "status": "ready"},
                                    {"_id": 0, "id": 1, "tags": 1}).to_list(100)
-    doc = {"id": str(uuid.uuid4()), "device_id": dev, "status": "pending", **body.model_dump(),
-           "outfits": [], "error": None, "created_at": now_iso()}
+    w = await fetch_weather(body.lat, body.lon, body.city) if body.use_weather else None
+    doc = {"id": str(uuid.uuid4()), "device_id": dev, "status": "pending",
+           **body.model_dump(include={"target", "gender", "budget", "occasion"}),
+           "outfits": [], "error": None, "weather": w, "created_at": now_iso()}
     await db.style_sets.insert_one(doc.copy())
-    spawn(style_task(doc["id"], items, body))
+    spawn(style_task(doc["id"], items, body, w))
     return style_out(doc)
 
 

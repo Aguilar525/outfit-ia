@@ -11,7 +11,7 @@ import { storage } from "@/src/utils/storage";
 type Perm = "unknown" | "ask" | "denied" | "blocked" | "granted";
 
 // Today's weather for outfit suggestions. Reports the chosen location (or null when off) to the parent.
-export function WeatherPanel({ onChange }: { onChange: (state: { enabled: boolean; loc: LocationInput | null }) => void }) {
+export function WeatherPanel({ onChange }: { onChange: (state: { enabled: boolean; loc: LocationInput | null; place: string | null }) => void }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const [enabled, setEnabled] = useState(true);
@@ -22,6 +22,7 @@ export function WeatherPanel({ onChange }: { onChange: (state: { enabled: boolea
   const [error, setError] = useState<string | null>(null);
   const [cityMode, setCityMode] = useState(false);
   const [cityText, setCityText] = useState("");
+  const [editing, setEditing] = useState(false);
 
   const load = useCallback(async (l: LocationInput) => {
     setLoading(true);
@@ -31,10 +32,11 @@ export function WeatherPanel({ onChange }: { onChange: (state: { enabled: boolea
       const w = await api<Weather>(`/weather?${qs}`);
       setWeather(w);
       setLoc(l);
+      setEditing(false);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "No pudimos consultar el tiempo");
-      setLoc(null);
-      setWeather(null);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -79,8 +81,8 @@ export function WeatherPanel({ onChange }: { onChange: (state: { enabled: boolea
   }, [load, locateWithGps]);
 
   useEffect(() => {
-    onChange({ enabled, loc: enabled ? loc : null });
-  }, [enabled, loc, onChange]);
+    onChange({ enabled, loc: enabled ? loc : null, place: enabled && loc ? weather?.place ?? null : null });
+  }, [enabled, loc, weather, onChange]);
 
   async function requestPermission() {
     const p = await Location.requestForegroundPermissionsAsync();
@@ -93,8 +95,7 @@ export function WeatherPanel({ onChange }: { onChange: (state: { enabled: boolea
   async function saveCity() {
     const city = cityText.trim();
     if (!city) return;
-    await storage.setItem("weather_city", city);
-    load({ city });
+    if (await load({ city })) await storage.setItem("weather_city", city);
   }
 
   function toggle(v: boolean) {
@@ -112,7 +113,7 @@ export function WeatherPanel({ onChange }: { onChange: (state: { enabled: boolea
           <Text style={styles.muted}>Consultando el tiempo...</Text>
         </View>
       );
-    } else if (weather && loc) {
+    } else if (weather && loc && !editing) {
       body = (
         <View style={styles.row} testID="weather-summary">
           <Ionicons name={weather.rain_prob >= 40 ? "rainy-outline" : weather.temp_max >= 22 ? "sunny-outline" : "partly-sunny-outline"} size={28} color={colors.onBrandTertiary} />
@@ -120,7 +121,7 @@ export function WeatherPanel({ onChange }: { onChange: (state: { enabled: boolea
             <Text style={styles.wMain}>{weather.temp_min}° – {weather.temp_max}° · {weather.description}</Text>
             <Text style={styles.muted}>{weather.place} · lluvia {weather.rain_prob}%</Text>
           </View>
-          <Pressable testID="weather-change-location-button" onPress={() => { setWeather(null); setLoc(null); setCityMode(true); }} style={styles.link}>
+          <Pressable testID="weather-change-location-button" onPress={() => { setEditing(true); setCityMode(true); }} style={styles.link}>
             <Text style={styles.linkText}>Cambiar</Text>
           </Pressable>
         </View>
@@ -144,6 +145,11 @@ export function WeatherPanel({ onChange }: { onChange: (state: { enabled: boolea
             />
             <Button testID="weather-city-submit-button" label="OK" onPress={saveCity} disabled={!cityText.trim()} style={{ paddingHorizontal: spacing.lg }} />
           </View>
+          {editing && weather ? (
+            <Pressable testID="weather-cancel-change-button" onPress={() => setEditing(false)} style={styles.link}>
+              <Text style={styles.linkText}>Cancelar</Text>
+            </Pressable>
+          ) : null}
           {perm === "blocked" ? (
             <Button testID="weather-open-settings-button" label="Abrir ajustes" variant="outline" onPress={() => Linking.openSettings()} />
           ) : perm !== "granted" ? (
@@ -209,6 +215,6 @@ const useStyles = makeStyles((c) => ({
     color: c.onSurface,
   },
   link: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.xs },
-  linkText: { fontSize: font.base, color: c.brandPrimary, fontWeight: "500" },
+  linkText: { fontSize: font.base, color: c.onBrandTertiary, fontWeight: "500", textDecorationLine: "underline" },
   error: { fontSize: font.sm, color: c.error },
 }));

@@ -32,3 +32,9 @@ Emergent managed storage · AI with built-in web search (Emergent key) · Spain/
 ## Backlog
 - Product images when verifiable; better price extraction
 - Share outfit card; affiliate links; dark mode
+
+## Iteration 3 (2026-12-14) — weather layers bug fix
+- weather_rules.py: deterministic rules (min<15 layer, <8 warm, <3 very cold, wide range ≥10° easy-off, rain ≥50% waterproof); layer detection excludes shoes/accessories
+- Outfits + Cambia tu estilo: model prompted with rules, then server enforces: missing piece / 'capa' piece replaced by required layer first; weather_note per outfit shown on cards
+- Style screen got the weather panel; stale hint on city change; city saved only on successful lookup
+- Tested iterations 3-5: 90+ backend tests pass, frontend verified

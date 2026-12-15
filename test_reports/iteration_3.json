@@ -1,0 +1,40 @@
+{
+  "summary": "Iteration 3 checked the fix for 'outfits ignore the weather when choosing layers'. Backend: 20/20 pytest tests passed. 13 are pure-function tests of weather_rules and of ai._apply_weather/_apply_style_weather (4-18 no rain, 12-16 rain 80, 20-28, -1-12, boundaries at 8/15/50). 7 are live LLM tests: Madrid -1..12 for outfits and style, use_weather false, Bergen 7-9 rain 100, Singapur 25-32 rain 100, and /looks. In every case each outfit got an outer-layer missing piece (outfits) or a 'capa' piece (style), plus a weather_note. Rainy cities got a waterproof jacket or shoes, and use_weather=false gave weather_note=null. Frontend (390x844): Outfits went weather panel -> Escribir ciudad -> Madrid -> Generar. 'Adaptados al tiempo: -1°–12°, niebla (Madrid)' was shown. All 3 cards had outfit-weather-note-{i}, and 'Falta:' was a layer (cazadora bomber / abrigo / chaqueta). 'Completa el look' opened /look?name=cazadora+bomber+negra with Zara and H&M bomber results. On Style (/style) the weather panel worked and style-weather-used was visible. All 3 cards had style-outfit-weather-note-{i} and a CAPA piece (abrigo / chaquetón). No red screens or page errors. Only minor issues were found. Deprecated packages detected: none.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/outfits, /api/style-outfits (ai.py:161, ai.py:243)", "issue": "After the rules replace the missing piece, the model's nota_tiempo is still used word for word, so the note can contradict the piece. Seen live for Bergen: missing piece 'chaqueta impermeable', but the note says 'un chaquetón abrigado evita el frío y la lluvia'."},
+      {"endpoint": "weather_rules.is_layer (weather_rules.py:7,26)", "issue": "Substring matching gives false positives. 'punto' and 'polar' make 'camiseta de punto', 'polo de punto' and 'camisa polar' count as a light layer, which skips the layer rule. 'chaleco acolchado' is not treated as a warm layer, and 'chaqueta vaquera' counts as a warm layer even at -1°."},
+      {"endpoint": "POST /api/outfits (prompt)", "issue": "The LLM sometimes returns alternatives as the missing piece: 'abrigo o chaquetón gris marengo', 'chaqueta vaquera forrada o chaqueta acolchada'. These show as 'Falta: X o Y' and become a vague store query."},
+      {"endpoint": "ai._apply_style_weather (ai.py:241)", "issue": "Only slots that exactly match 'capa' or 'calzado' are replaced. If the model uses 'zapatos' or 'capa exterior', the outfit can end up with two shoe or layer pieces."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Outfits/Style stale hint", "issue": "The stale check ignores weather and location changes. Results generated for Bergen were still shown under a Madrid weather summary, with no 'Has cambiado las preferencias' hint. Reference: app/outfits.tsx:93, app/style.tsx:123", "testID": "outfits-stale-hint / style-stale-hint", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter3_weather_layers.py", "/app/test_reports/pytest/iter3_api.xml"],
+  "action_items": [
+    "In _apply_weather and _apply_style_weather, when the rules override the model's piece, use wr.default_note or the suggestion's 'why' instead of the model's nota_tiempo, so the note matches the piece.",
+    "Make is_layer more precise. Drop the bare 'punto' and 'polar' tokens, or require a garment noun (jersey de punto, forro polar), and exclude camiseta/polo/camisa. Optionally add 'chaleco acolchado' as warm and exclude 'vaquera' for level warm.",
+    "Tell the prompt to return ONE specific piece with no 'o' alternatives for pieza_faltante, or post-process by splitting on ' o ' and keeping the first part.",
+    "Normalise the style-outfit slot to SLOTS before replacing it (for example zapatos -> calzado), so pieces are not duplicated.",
+    "Optional: include the weather place and range in the stale check on outfits.tsx and style.tsx."
+  ],
+  "critical_code_review_comments": [
+    "The rules are applied deterministically after the LLM and the pure functions behave as specified. Level thresholds: <8 warm, <15 light. Wide range: >=10. Rainy: >=50.",
+    "default_note line 82 relies on conditional-expression precedence ((a+b) if wide else ''). It works, but wrapping it in parentheses would make it clearer.",
+    "WeatherPanel defaults the switch ON. In headless mode, without a stored location, the 'Sin ubicación…' hint shows correctly."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter3_weather_layers.py"],
+  "success_rate": {"backend": "100% (20/20)", "frontend": "100% (outfits weather flow, complete-look layer search, style weather flow)"},
+  "seed_data_creation": "None. Test runs created outfit_sets, style_sets and looks on test-device-0001 (normal app usage).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "WeatherPanel switch defaults ON (weather_on in storage). Do not click weather-toggle blindly, because that turns it OFF. Check '[data-testid=weather-toggle] input'.is_checked() first, then click weather-type-city-button. Run pytest with -n 0. LLM calls took about 10-15 s each. Rainy cities when tested: Bergen (7-9, 100%) and Singapur (25-32, 100%).",
+  "rca_of_issue": "Fix verified. ai._apply_weather and ai._apply_style_weather enforce the layer and rain rules after the LLM responds, regardless of what the model chose."
+}

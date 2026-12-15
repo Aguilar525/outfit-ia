@@ -35,7 +35,7 @@ export default function Outfits() {
   const [setId, setSetId] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  const [weatherState, setWeatherState] = useState<{ enabled: boolean; loc: LocationInput | null }>({ enabled: false, loc: null });
+  const [weatherState, setWeatherState] = useState<{ enabled: boolean; loc: LocationInput | null; place: string | null }>({ enabled: false, loc: null, place: null });
   const loc = weatherState.loc;
   const favs = useFavorites();
 
@@ -90,7 +90,7 @@ export default function Outfits() {
       </StateBox>
     );
   } else if (set.data?.status === "ready") {
-    const stale = set.data.occasion !== occasion || set.data.style !== style;
+    const stale = set.data.occasion !== occasion || set.data.style !== style || (set.data.weather?.place ?? null) !== weatherState.place;
     results = (
       <View style={{ gap: spacing.lg }}>
         {favs.error ? <Text style={styles.stale} testID="fav-error">{favs.error}</Text> : null}

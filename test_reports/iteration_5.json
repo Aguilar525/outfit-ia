@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 5 final retest. Full backend suite: 90/90 passed (-n 0, 187 s). New tests/test_iter5_layer_precision.py: 17/17 passed. These cover is_layer for 7 names at both levels, the take-off hint in layer_suggestion for Madrid -1..12, and live Bergen runs (7..9°, 100% rain). On /api/outfits every missing_piece was a waterproof outer layer: chaqueta impermeable negra, parka impermeable verde oliva, chaqueta impermeable. On /api/style-outfits every look had a waterproof 'capa' piece: trench impermeable, parka impermeable, abrigo largo impermeable. Every outfit and look had a weather_note. Frontend Outfits screen at 375x667: tapping 'Cambiar' opens the city input pre-filled with Bergen. It keeps the current weather: 'Adaptados al tiempo' stays visible, and neither the stale hint nor the missing hint appears. The stale hint only appears after submitting Madrid, and it goes away after going back to Bergen. The is_layer bug from iteration 4 is fixed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/weather", "issue": "In one UI run, geocoding-api.open-meteo.com timed out (10 s connect timeout) and the endpoint returned 503. The next curl call succeeded. This is a third-party outage, not an app bug, but the geocoding call has no retry."},
+      {"endpoint": "weather_rules.layer_suggestion", "issue": "When it rains on a very cold day with a wide range (e.g. -1..12, 70% rain), the rain branch wins. The text ('Con -1° y 70% de lluvia, una capa impermeable...') does not say to take the layer off at midday, and it suggests a plain 'chaqueta impermeable' at -1° instead of a warm waterproof one."},
+      {"endpoint": "weather_rules.is_layer", "issue": "NON_GARMENT is matched as a substring anywhere in the text, so a layer name that mentions another item is rejected. Example: 'chaqueta con capucha y gorro' -> False. Rare edge case."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "WeatherPanel load() error path", "issue": "If a new city lookup fails (503/404), the panel sets loc and weather to null. The weather that was working before is lost, the 'Sin ubicación' hint and the stale hint appear, and the failed city has already been saved to weather_city storage. It should keep the previous loc and weather on failure, and save the city only after it succeeds.", "testID": "weather-city-submit-button", "priority": "low"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Outfits / WeatherPanel", "issues": ["Once 'Cambiar' is tapped there is no way to cancel and go back to the summary without submitting a city.", "The 'Cambiar' and 'Usar mi ubicación' link text is light grey on a light green card, which looks low-contrast. The touch target is OK: 61x44."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter5_layer_precision.py", "/app/backend/tests/test_iter4_weather_fixes.py", "/app/test_reports/pytest/pytest_iter5.xml"],
+  "action_items": [
+    "(low) WeatherPanel: on a failed city lookup keep the previous loc and weather, save weather_city only after success, and add a 'Cancelar' action while editing.",
+    "(low) layer_suggestion: when rainy and tmin<3 (or wide range), suggest a warm waterproof layer (e.g. 'parka impermeable acolchada') and add the take-off hint.",
+    "(optional) Retry the geocoding/forecast call once on timeout."
+  ],
+  "critical_code_review_comments": [
+    "weather.py makes sync requests calls, but they run through run_in_threadpool, so they do not block the event loop.",
+    "In LLM output, the first style look's weather_note said 'añade un jersey fino debajo' although the pieces list had only a camiseta. The note can disagree slightly with the pieces."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter5_layer_precision.py"],
+  "success_rate": {"backend": "100% (90/90 + 17/17)", "frontend": "100% of the requested Cambiar/stale flow"},
+  "seed_data_creation": "None. Live runs created 1 outfit set and 1 style set on test-device-0001. Browser localStorage weather_city was left as Bergen.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Device test-device-0001 has no layer in its wardrobe. Bergen today is 7..9°, 100% rain; Madrid is -1..12°, 0% rain. Open-Meteo geocoding can time out from time to time (503); retry before calling it a bug. Run pytest with -n 0.",
+  "rca_of_issue": "Iteration 4 is_layer false positives (boots/shoes/hats/trousers with 'impermeable'/'acolchad') are fixed by the NON_GARMENT exclusion in weather_rules.py:9-10,33."
+}

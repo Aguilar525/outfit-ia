@@ -1,0 +1,36 @@
+{
+  "summary": "Retest of the 5 minor iter3 issues. Four are fixed: (1) the note equals the rule's reason when a piece is overridden, (3) single_piece, (4) canon_slot, and (5) the stale hint after a city change on Outfits and Style (both verified in the UI). Item 2 is mostly fixed: camiseta/polo de punto, camisa polar, chaleco acolchado and unlined vaquera when very cold all behave as specified. NEW BUG: is_layer still treats shoes and accessories whose name has 'impermeable'/'acolchad' (for example 'botas impermeables negras') as an outer layer. This was seen in a live Bergen outfit (7-9°, 100% rain): the outfit had no layer, but the missing piece stayed 'botas impermeables negras'. Regression: 57/57 existing tests pass with -n 0. New iter4 file: 27 pass, 5 fail, all from this bug. The live Bergen test passed in its own run, by luck of what the model returned.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "weather_rules.is_layer -> POST /api/outfits, POST /api/style-outfits", "issue": "WARM_LAYERS contains the adjectives 'impermeable' and 'acolchad', plus 'chubasquero' and 'cortavientos'. Because of this, 'botas impermeables', 'zapatillas impermeables', 'gorro impermeable', 'paraguas impermeable' and 'zapatillas acolchadas' all return is_layer=True. Effect 1 (outfits): with no layer worn, cold and rain, _apply_weather accepts waterproof boots as the missing piece instead of a jacket. Seen live in Bergen: 'botas impermeables negras', and the model's own note said the user still needed a jacket. Effect 2 (style): a 'calzado: botas impermeables' piece counts as has_layer, so no 'capa' is added at 7° with rain. Effect 3: worn waterproof boots in the wardrobe would satisfy the layer rule.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "weather_rules.layer_suggestion", "issue": "When tmin<3 the 'wide range' case is ignored. Madrid -1..12° gives 'abrigo acolchado' with the note 'Con -1° necesitas un abrigo de verdad.' and nothing about an easy-off layer. Acceptable, but it does not follow the spec's wide-range rule."},
+      {"endpoint": "ai.single_piece", "issue": "Keeps only the first noun, so 'abrigo o chaquetón gris' becomes 'abrigo' and the colour is lost. This is as specified."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Outfits/Style", "issues": ["The stale hint appears as soon as 'Cambiar' is pressed, before a new city is typed, because place becomes null. Minor, and arguably fine."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter4_weather_fixes.py", "/app/test_reports/pytest/pytest_iter4.xml", "/app/test_reports/pytest/pytest_iter4_unit.xml"],
+  "action_items": [
+    "Fix weather_rules.is_layer so that shoes and accessories are never layers. Add a footwear/accessory exclusion, checked like NOT_LAYERS: bota, zapat, deportiva, mocas, sandalia, botin, gorro, gorra, paraguas, bolso, mochila, guante, bufanda, cinturon. Or treat 'impermeable'/'acolchad' as layers only when they follow a garment noun (chaqueta/abrigo/chaleco/parka). Then re-run tests/test_iter4_weather_fixes.py; the 5 failing tests in TestIsLayer must pass.",
+    "Optional: in layer_suggestion, when tmin<3 and the range is wide, mention taking the layer off when it reaches tmax."
+  ],
+  "critical_code_review_comments": [
+    "_apply_weather and _apply_style_weather now return override['why'] as the note, so the contradiction is gone.",
+    "canon_slot: 'deportiva' is in the calzado words, so a slot named 'chaqueta deportiva' would map to calzado. This is an edge case, because slots are normally SLOTS values."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter4_weather_fixes.py (new)"],
+  "success_rate": {"backend": "57/57 regression pass; iter4 27/32 unit pass (5 fail = is_layer footwear bug); live Bergen pass", "frontend": "100% (stale hint on Outfits and Style, both screens)"},
+  "seed_data_creation": "None. Generated outfit/style sets for test-device-0001 (Madrid, Bergen).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -n 0. EXPO_PUBLIC_BACKEND_URL is in frontend/.env, and conftest.api_url reads it. Weather when tested: Madrid -1..12° 0% rain, Bergen 7..9° 100% rain, Singapur 25..32° 100% rain. In the UI, the weather toggle is ON by default; use weather-change-location-button, then weather-city-input, then weather-city-submit-button.",
+  "rca_of_issue": "Root cause: weather_rules.is_layer does a substring match against WARM_LAYERS, and that list contains the adjectives 'impermeable' and 'acolchad'. Any piece described as waterproof or padded matches, including boots, so it passes the layer check. To reproduce: python -c \"import weather_rules as wr; print(wr.is_layer('botas impermeables negras','warm'))\" prints True."
+}

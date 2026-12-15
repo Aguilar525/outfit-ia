@@ -25,6 +25,7 @@ export type Outfit = {
   item_ids: string[];
   reason: string;
   missing_piece: { name: string; why: string; query: string };
+  weather_note?: string | null;
 };
 
 export type Weather = {
@@ -49,7 +50,7 @@ export type OutfitSet = {
 };
 
 export type StylePiece = { slot: string; owned_id: string | null; name: string; query: string };
-export type StyleOutfit = { name: string; explanation: string; pieces: StylePiece[] };
+export type StyleOutfit = { name: string; explanation: string; pieces: StylePiece[]; weather_note?: string | null };
 export type StyleSet = {
   id: string;
   status: "pending" | "ready" | "error";
@@ -59,6 +60,7 @@ export type StyleSet = {
   occasion: string | null;
   outfits: StyleOutfit[];
   error: string | null;
+  weather: Weather | null;
 };
 
 export type Favorite = {

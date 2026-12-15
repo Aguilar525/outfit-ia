@@ -22,6 +22,7 @@ type Props = {
 
 export function StyleOutfitCard({ outfit, index, garments, gender, budget, saved, onToggleFav, favBusy, testPrefix = "style-outfit" }: Props) {
   const styles = useStyles();
+  const { colors } = useTheme();
   const toBuy = outfit.pieces.filter((p) => !p.owned_id).length;
   return (
     <View style={styles.card} testID={`${testPrefix}-card-${index}`}>
@@ -33,6 +34,12 @@ export function StyleOutfitCard({ outfit, index, garments, gender, budget, saved
         <FavButton testID={`${testPrefix}-fav-button-${index}`} saved={saved} busy={favBusy} onPress={onToggleFav} />
       </View>
       <Text style={styles.reason} testID={`${testPrefix}-explanation-${index}`}>{outfit.explanation}</Text>
+      {outfit.weather_note ? (
+        <View style={styles.weatherNote} testID={`${testPrefix}-weather-note-${index}`}>
+          <Ionicons name="thermometer-outline" size={16} color={colors.onBrandSecondary} />
+          <Text style={styles.weatherNoteText}>{outfit.weather_note}</Text>
+        </View>
+      ) : null}
       <View style={{ gap: spacing.sm }}>
         {outfit.pieces.map((p, i) => (
           <PieceRow key={i} piece={p} garment={p.owned_id ? garments[p.owned_id] : undefined} gender={gender} budget={budget} testID={`${testPrefix}-${index}-piece-${i}`} />
@@ -101,6 +108,8 @@ const useStyles = makeStyles((c) => ({
   headRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md },
   kicker: { fontSize: font.sm, color: c.brandPrimary, fontWeight: "500", textTransform: "uppercase", letterSpacing: 0.5 },
   name: { fontSize: font.xl, color: c.onSurface, fontWeight: "500" },
+  weatherNote: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: c.brandSecondary, borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  weatherNoteText: { flex: 1, fontSize: font.sm, color: c.onBrandSecondary, lineHeight: 18 },
   reason: { fontSize: font.base, color: c.onSurfaceSecondary, lineHeight: 20 },
   piece: { backgroundColor: c.surface, borderRadius: radius.sm, padding: spacing.sm },
   pieceRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 56 },

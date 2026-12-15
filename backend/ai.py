@@ -9,6 +9,8 @@ from urllib.parse import quote_plus, urlparse
 import litellm
 from emergentintegrations.llm.chat import ImageContent, LlmChat, StreamDone, TextDelta, UserMessage
 
+import weather_rules as wr
+
 MODEL = ("anthropic", "claude-sonnet-5-5")
 
 # --- capture raw stream chunks so we can read the real web search results -------------
@@ -94,41 +96,93 @@ OUTFIT_SYSTEM = (
 )
 
 
-async def generate_outfits(items: list[dict], occasion: str, style: str, weather: str | None = None) -> list[dict]:
+async def generate_outfits(items: list[dict], occasion: str, style: str, weather: dict | None = None,
+                           weather_line: str = "") -> list[dict]:
     wardrobe = [{"id": it["id"], **it["tags"]} for it in items]
-    weather_line = (f"Tiempo: {weather} Adapta los outfits a este tiempo (capas, abrigo, calzado, lluvia) y menciónalo "
-                    "en la razón cuando sea relevante.\n") if weather else ""
+    n = wr.needs(weather)
+    weather_line = wr.rules_prompt(n, weather_line) + (
+        "- Si el armario no tiene una capa adecuada, la pieza_faltante DEBE ser esa capa, antes que calzado o "
+        "accesorios.\n" if n and n["level"] else "")
+    note_field = ', "nota_tiempo": "frase corta"' if n else ""
     prompt = (
         f"Armario del usuario (JSON):\n{json.dumps(wardrobe, ensure_ascii=False)}\n\n"
         f"Ocasión: {OCCASIONS[occasion]}. Estilo: {STYLES[style]}.\n{weather_line}"
         "Crea 3 outfits distintos usando SOLO ids de la lista (2 a 5 prendas cada uno; puedes repetir prendas entre outfits "
-        "si hay pocas). Para cada outfit identifica UNA prenda que falta y lo mejoraría (que NO esté en el armario).\n"
+        "si hay pocas). Para cada outfit identifica UNA prenda que falta y lo mejoraría (que NO esté en el armario). "
+        "Nombra UNA sola prenda concreta, sin alternativas (nada de \"X o Y\").\n"
         "Devuelve SOLO este JSON:\n"
         '{"outfits": [{"nombre": "título corto", "item_ids": ["id", ...], '
         '"razon": "una sola frase de por qué funcionan juntas", '
         '"pieza_faltante": {"nombre": "p.ej. chaqueta bomber negra", "por_que": "una frase", '
-        '"busqueda": "consulta corta para buscar en tiendas, en español, p.ej. chaqueta bomber negra hombre"}}]}'
+        '"busqueda": "consulta corta para buscar en tiendas, en español, p.ej. chaqueta bomber negra hombre"}'
+        + note_field + '}]}'
     )
     text = await _stream_text(_chat(OUTFIT_SYSTEM), UserMessage(text=prompt))
     data = _extract_json(text)
-    valid_ids = {it["id"] for it in items}
+    by_id = {it["id"]: it for it in items}
     outfits = []
     for o in (data.get("outfits") or [])[:3]:
-        ids = [i for i in dict.fromkeys(o.get("item_ids") or []) if i in valid_ids]
+        ids = [i for i in dict.fromkeys(o.get("item_ids") or []) if i in by_id]
         if not ids:
             continue
         mp = o.get("pieza_faltante") or {}
+        missing = {
+            "name": single_piece(str(mp.get("nombre") or ""))[:80],
+            "why": str(mp.get("por_que") or "")[:200],
+            "query": single_piece(str(mp.get("busqueda") or mp.get("nombre") or ""))[:100],
+        }
+        note = None
+        if n:
+            missing, note = _apply_weather(n, [tags_text(by_id[i]) for i in ids], missing, o.get("nota_tiempo"))
         outfits.append({
             "name": str(o.get("nombre") or "Outfit")[:60],
             "item_ids": ids,
             "reason": str(o.get("razon") or "")[:300],
-            "missing_piece": {
-                "name": str(mp.get("nombre") or "")[:80],
-                "why": str(mp.get("por_que") or "")[:200],
-                "query": str(mp.get("busqueda") or mp.get("nombre") or "")[:100],
-            },
+            "missing_piece": missing,
+            "weather_note": note,
         })
     return outfits
+
+
+def tags_text(item: dict) -> str:
+    t = item.get("tags", {})
+    return f"{t.get('tipo', '')} {t.get('estilo', '')}"
+
+
+def _apply_weather(n: dict, worn: list[str], missing: dict, model_note) -> tuple[dict, str]:
+    """Enforce the layer/rain rules on top of the model's choice: the layer comes before anything else."""
+    has_layer = not n["level"] or any(wr.is_layer(t, n["level"], n["very_cold"]) for t in worn)
+    has_waterproof = any(wr.is_waterproof(t) for t in worn)
+    override = None
+    if not has_layer:
+        ok = wr.is_layer(missing["name"], n["level"], n["very_cold"]) and (not n["rainy"] or wr.is_waterproof(missing["name"]))
+        if not ok:
+            override = wr.layer_suggestion(n)
+    elif n["rainy"] and not has_waterproof and not wr.is_waterproof(missing["name"]):
+        override = wr.waterproof_shoes(n) if n["level"] else wr.layer_suggestion(n)
+    if override:  # the model's note described its own piece, so use the rule's reason instead
+        return override, override["why"]
+    note = str(model_note or "").strip()[:160] or wr.default_note(n, has_layer)
+    return missing, note
+
+
+def single_piece(name: str) -> str:
+    """'abrigo o chaquetón gris' -> 'abrigo': keep one concrete piece for the store search."""
+    return re.split(r"\s+(?:o|u|ó)\s+|/", name.strip(), maxsplit=1)[0].strip()
+
+
+SLOT_WORDS = {
+    "calzado": ["calzado", "zapat", "bota", "mocas", "sandalia", "deportiva"],
+    "capa": ["capa", "abrigo", "chaqueta", "cazadora", "exterior"],
+}
+
+
+def canon_slot(slot: str) -> str:
+    t = wr._norm(slot)
+    for key, words in SLOT_WORDS.items():
+        if any(w in t for w in words):
+            return key
+    return t.strip()
 
 
 # --- 2b. change my style -------------------------------------------------------------------
@@ -146,8 +200,12 @@ STYLE_SYSTEM = (
 
 
 async def generate_style_outfits(items: list[dict], target: str, budget: str | None, occasion: str | None,
-                                 gender: str) -> list[dict]:
+                                 gender: str, weather: dict | None = None, weather_line: str = "") -> list[dict]:
     wardrobe = [{"id": it["id"], **it["tags"]} for it in items]
+    n = wr.needs(weather)
+    rules = wr.rules_prompt(n, weather_line) + (
+        '- La capa exterior va en el hueco "capa" (del armario o a comprar).\n' if n and n["level"] else "")
+    note_field = ' "nota_tiempo": "frase corta",' if n else ""
     prompt = (
         f"Estilo objetivo: {TARGET_STYLES[target]}. Para: {STYLES[gender]}."
         + (f" Ocasión: {OCCASIONS[occasion]}." if occasion else "")
@@ -156,9 +214,10 @@ async def generate_style_outfits(items: list[dict], target: str, budget: str | N
         "Crea 3 outfits COMPLETOS y distintos en ese estilo. Cada outfit tiene obligatoriamente parte de arriba, parte "
         "de abajo y calzado (o un vestido que cubra arriba y abajo), y opcionalmente una capa y/o un accesorio. "
         "Si una prenda del armario encaja, úsala poniendo su id en \"id_armario\"; si no, deja \"id_armario\": null y "
-        "describe la prenda a comprar.\n"
+        "describe la prenda a comprar.\n" + rules +
         "Devuelve SOLO este JSON:\n"
-        '{"outfits": [{"nombre": "título corto", "explicacion": "1-2 frases de por qué encaja con el estilo", '
+        '{"outfits": [{"nombre": "título corto", "explicacion": "1-2 frases de por qué encaja con el estilo",'
+        + note_field + ' '
         '"prendas": [{"hueco": "parte de arriba|parte de abajo|calzado|capa|accesorio", "id_armario": "id o null", '
         '"nombre": "p.ej. camisa oxford azul claro", "busqueda": "consulta corta en español para tiendas, p.ej. camisa '
         'oxford azul hombre"}]}]}'
@@ -176,13 +235,37 @@ async def generate_style_outfits(items: list[dict], target: str, budget: str | N
             pieces.append({
                 "slot": str(p.get("hueco") or "")[:30],
                 "owned_id": owned,
-                "name": name,
-                "query": "" if owned else str(p.get("busqueda") or name)[:100],
+                "name": name if owned else single_piece(name),
+                "query": "" if owned else single_piece(str(p.get("busqueda") or name))[:100],
             })
+        note = None
+        if pieces and n:
+            pieces, note = _apply_style_weather(n, pieces, by_id, o.get("nota_tiempo"))
         if pieces:
             outfits.append({"name": str(o.get("nombre") or "Outfit")[:60],
-                            "explanation": str(o.get("explicacion") or "")[:400], "pieces": pieces})
+                            "explanation": str(o.get("explicacion") or "")[:400], "pieces": pieces,
+                            "weather_note": note})
     return outfits
+
+
+def _apply_style_weather(n: dict, pieces: list[dict], by_id: dict, model_note) -> tuple[list[dict], str]:
+    def text(p):
+        return f"{tags_text(by_id[p['owned_id']])} {p['name']}" if p["owned_id"] else p["name"]
+
+    has_layer = not n["level"] or any(wr.is_layer(text(p), n["level"], n["very_cold"]) for p in pieces)
+    has_waterproof = any(wr.is_waterproof(text(p)) for p in pieces)
+    fix = None
+    if not has_layer:
+        fix = ("capa", wr.layer_suggestion(n))
+    elif n["rainy"] and not has_waterproof:
+        fix = ("calzado", wr.waterproof_shoes(n)) if n["level"] else ("capa", wr.layer_suggestion(n))
+    if fix:
+        slot, s = fix
+        pieces = [p for p in pieces if canon_slot(p["slot"]) != slot] + [
+            {"slot": slot, "owned_id": None, "name": s["name"], "query": s["query"]}]
+        return pieces, s["why"]
+    note = str(model_note or "").strip()[:160] or wr.default_note(n, True)
+    return pieces, note
 
 
 # --- 3. complete the look: real products via web search ----------------------------------
